@@ -126,9 +126,9 @@ if [ -n "${TBC_NO_LAUNCH:-}" ]; then
   printf '\n%s✓ All set — safe to close this window.%s\n\n' "$G" "$N"; exit 0
 fi
 
-# ---------- 5. limits (Keychain) ----------
+# ---------- 5. limits (asks Claude Code: claude -p /cost) ----------
 step 5 "Plan limits  ${D}(optional)${N}"
-info "macOS may ask to use \"Claude Code-credentials\": enter your password, then Always Allow."
+info "Asks Claude Code for your 5-hour and weekly limits (claude -p /cost). No password needed."
 pause "Press Return to start."
 if [ -n "$DEMO" ]; then
   fake 2.5
@@ -143,7 +143,7 @@ if [ -n "$limits_ok" ]; then ok "Limits on"
 else
   why=$(status_get limits)
   case "$why" in
-    *"no Claude Code login"*|*"login expired"*)
+    *"no Claude Code login"*|*"not found"*)
       warn "No Claude Code login found. Run claude, type /login, then run setup again." ;;
     *) warn "Limits not on (${why:-no answer}). Everything else works; run setup again to retry." ;;
   esac
