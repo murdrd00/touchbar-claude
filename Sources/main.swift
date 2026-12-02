@@ -559,6 +559,9 @@ final class MascotView: NSView {
         hold.allowedTouchTypes = .direct
         hold.minimumPressDuration = 0.45
         addGestureRecognizer(hold)
+        let pan = NSPanGestureRecognizer(target: self, action: #selector(panned(_:)))   // petting
+        pan.allowedTouchTypes = .direct
+        addGestureRecognizer(pan)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -585,8 +588,25 @@ final class MascotView: NSView {
                 if p.x < Renderer.textStartX { onJump?() }
                 return
             }
+            // Tapping the mascot itself pokes him; tapping the text does the usual jump / details.
+            if p.x < Renderer.textStartX { Renderer.poke(); return }
         }
         onTap?()
+    }
+
+    /// Sliding a finger over the mascot pets him (full bar only, not over answer buttons or details).
+    private var petting = false
+    @objc private func panned(_ g: NSPanGestureRecognizer) {
+        let p = g.location(in: self)
+        switch g.state {
+        case .began:
+            petting = !compact && !showingDetails && Renderer.pillRects.isEmpty && p.x < Renderer.textStartX
+        case .changed where petting:
+            let mid = Renderer.textStartX * 0.45, half = Renderer.textStartX * 0.4
+            Renderer.pet(x: (p.x - mid) / half)
+        default:
+            if g.state != .changed { petting = false }
+        }
     }
 
     @objc private func held(_ g: NSPressGestureRecognizer) {

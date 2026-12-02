@@ -930,6 +930,9 @@ enum Renderer {
     private static var walkFromGX: CGFloat = 0
 
     static func draw(_ c: CGContext, bounds: CGRect, scene: Scene, compact: Bool) {
+        // Pokes only show on the full bar, and not while he's asleep, arriving or leaving.
+        pokeEnabled = !compact && scene.sleep < 0 && scene.wake < 0 && scene.bye < 0
+            && !(scene.hello >= 0 && scene.hello < helloDuration)
         if !compact && scene.mood != lastMood {
             walkFromGX = lastMood == .idle ? lastIdleGX : 0
             lastMood = scene.mood
@@ -1104,8 +1107,12 @@ enum Renderer {
 
     static func drawMascot(_ c: CGContext, _ p: Pose, prop: ((CGContext) -> Void)? = nil,
                            bodyProp: ((CGContext) -> Void)? = nil) {
+        var p = p
+        let poke = pokeFrame()
+        if let e = poke?.eyes { p.eyes = e }
         c.saveGState()
         c.translateBy(x: p.gx, y: p.gy)
+        if let poke { applyPoke(c, poke) }
 
         // Legs pivot at the feet and are clipped at the ground so stretching never pokes through.
         c.saveGState()
@@ -1154,6 +1161,7 @@ enum Renderer {
             c.saveGState(); applyArm(c, p.rArm, pivot: G.rPivot); prop(c); c.restoreGState()
         }
         c.restoreGState()
+        if let poke { drawPokeFX(c, poke) }
         c.restoreGState()
     }
 
@@ -2382,6 +2390,163 @@ enum Renderer {
             str.draw(at: NSPoint(x: r.minX + padX, y: r.midY - str.size().height / 2))
             rects.append((r.insetBy(dx: -gap / 2, dy: -6), raw))   // a little extra room for fingers
             px += w + gap
+        }
+    }
+}
+
+// MARK: - Poke (tap the mascot to play)
+//
+// Tap him and he hops. Keep tapping quickly and he giggles with hearts; five quick taps
+// make him dizzy, with stars circling his head. Drawn on top of whatever he's doing, so it
+// works in every mood (his feet leave the ground, props in his hands come along).
+
+struct PokeFrame {
+    var kind: Int                 // 0 hop, 1 giggle, 2 dizzy
+    var u: Double                 // seconds into the reaction
+    var dur: Double
+    var lift: CGFloat = 0         // units up off the ground
+    var rot: CGFloat = 0          // degrees, around his feet
+    var sx: CGFloat = 1, sy: CGFloat = 1
+    var eyes: EyeStyle?
+}
+
+extension Renderer {
+    private static let pokeWindow = 1.0          // taps closer together than this count as a combo
+    private static let pokeDurations = [0.5, 0.9, 2.2]
+    static var pokeEnabled = false
+    static var pokeClock: () -> Double = { CACurrentMediaTime() }   // swappable for offline rendering
+    private static var pokeAt = -10.0
+    private static var pokeCombo = 0
+
+    private static func pokeKind(_ combo: Int) -> Int { combo >= 5 ? 2 : combo >= 3 ? 1 : 0 }
+
+    /// Called when the mascot is tapped.
+    static func poke() {
+        let now = pokeClock(), since = now - pokeAt
+        if pokeKind(pokeCombo) == 2 && since < pokeDurations[2] { return }   // let him recover first
+        pokeCombo = since < pokeWindow && pokeCombo < 5 ? pokeCombo + 1 : 1
+        pokeAt = now
+    }
+
+    static func pokeFrame() -> PokeFrame? {
+        guard pokeEnabled else { return nil }
+        return tapFrame() ?? petFrame()
+    }
+
+    // MARK: Petting: slide a finger back and forth over him
+
+    private static var petLast = -10.0           // last time the finger moved over him
+    private static var petStart = -10.0          // when this petting session began
+    private static var petX: CGFloat = 0         // finger position over him, -1 (left) ... 1 (right)
+    private static let petLinger = 0.9           // seconds he stays happy after the finger leaves
+
+    /// Called while a finger slides over the mascot. `x` is -1 (his left edge) ... 1 (his right).
+    static func pet(x: CGFloat) {
+        let now = pokeClock()
+        if now - petLast > petLinger { petStart = now }
+        petLast = now
+        petX = max(-1, min(1, x))
+    }
+
+    private static func petFrame() -> PokeFrame? {
+        let now = pokeClock(), since = now - petLast
+        guard since < petLinger else { return nil }
+        let u = now - petStart
+        let on = CGFloat(seg(u, 0, 0.2) * (1 - power2InOut(seg(since, 0.3, petLinger))))   // ease in and out
+        var f = PokeFrame(kind: 3, u: u, dur: .infinity)
+        f.rot = -petX * 5 * on                                                   // leans into your finger
+        let bob = CGFloat(sin(u * 2 * .pi * 1.8))                                // contented purr bob
+        f.sy = 1 - 0.04 * on * (1 + bob) / 2; f.sx = 1 + 0.03 * on * (1 + bob) / 2
+        f.eyes = on > 0.3 ? .happy : nil
+        return f
+    }
+
+    private static func tapFrame() -> PokeFrame? {
+        guard pokeCombo > 0 else { return nil }
+        let kind = pokeKind(pokeCombo), dur = pokeDurations[kind]
+        let u = pokeClock() - pokeAt
+        guard u >= 0, u < dur else { return nil }
+        var f = PokeFrame(kind: kind, u: u, dur: dur)
+        if kind == 2 {
+            let fade = CGFloat(1 - power2InOut(seg(u, dur - 0.45, dur)))
+            f.rot = CGFloat(8 * sin(u * 2 * .pi * 1.4)) * fade                 // woozy sway
+            f.lift = CGFloat(2.5 * abs(sin(u * .pi * 2.8))) * fade
+            f.eyes = .focused
+        } else {
+            // Crouch, hop, squash on landing.
+            let up = 0.07, down = 0.42
+            let h = seg(u, up, down)
+            f.lift = CGFloat(9 * sin(.pi * h))
+            let squash: Double = u < up ? 0.14 * sin(.pi * u / up)
+                : u > down ? 0.14 * sin(.pi * seg(u, down, dur)) : -0.07 * sin(.pi * h)
+            f.sx = CGFloat(1 + squash); f.sy = CGFloat(1 - squash)
+            if kind == 1 {
+                f.rot = CGFloat(9 * sin(u * 2 * .pi * 3.2) * (1 - u / dur))   // giggly wiggle
+                f.eyes = .happy
+            }
+        }
+        return f
+    }
+
+    /// Lift, squash and sway, all pivoting at the middle of his feet.
+    static func applyPoke(_ c: CGContext, _ f: PokeFrame) {
+        let px = G.bodyPivot.x, py = G.ground
+        c.translateBy(x: px, y: py - f.lift)
+        c.rotate(by: rad(f.rot))
+        c.scaleBy(x: f.sx, y: f.sy)
+        c.translateBy(x: -px, y: -py)
+    }
+
+    /// One pixel-art shape: rows of "#" on a grid of `cell`-unit squares.
+    private static func pixels(_ c: CGContext, _ rows: [String], x: CGFloat, y: CGFloat, cell: CGFloat) {
+        for (r, row) in rows.enumerated() {
+            for (k, ch) in row.enumerated() where ch == "#" {
+                c.fill(CGRect(x: x + CGFloat(k) * cell, y: y + CGFloat(r) * cell, width: cell, height: cell))
+            }
+        }
+    }
+
+    static func drawPokeFX(_ c: CGContext, _ f: PokeFrame) {
+        let k = f.u / f.dur
+        switch f.kind {
+        case 0:                                          // a little burst on either side
+            let e = power2Out(seg(f.u, 0, 0.35)), fade = 1 - seg(f.u, 0.2, 0.45)
+            guard fade > 0 else { return }
+            c.setFillColor(C.gold.copy(alpha: CGFloat(fade))!)
+            for (i, a) in [-0.5, 0.0, 0.5].enumerated() {
+                let d = CGFloat(8 + 14 * e)
+                let y = 26 + CGFloat(a) * 28 * CGFloat(e) - CGFloat(i == 1 ? 4 : 0)
+                c.fill(CGRect(x: G.body.minX - d - 4, y: y, width: 4, height: 4))
+                c.fill(CGRect(x: G.body.maxX + d, y: y, width: 4, height: 4))
+            }
+        case 1:                                          // hearts float up
+            let heart = [" # # ", "#####", " ### ", "  #  "]
+            let alpha = CGFloat(1 - power2InOut(seg(k, 0.55, 1)))
+            c.setFillColor(C.pink.copy(alpha: alpha)!)
+            let rise = CGFloat(power2Out(k)) * 26
+            pixels(c, heart, x: G.body.minX - 22, y: 30 - rise, cell: 2.5)
+            pixels(c, heart, x: G.body.maxX + 9, y: 36 - rise * 1.15, cell: 2.5)
+        case 3:                                          // petting: hearts drift up one after another
+            let heart = [" # # ", "#####", " ### ", "  #  "]
+            let fade = CGFloat(1 - seg(pokeClock() - petLast, 0.2, petLinger))
+            for i in 0..<3 {
+                let k = (f.u / 1.5 + Double(i) / 3).truncatingRemainder(dividingBy: 1)   // each loops every 1.5 s
+                guard f.u > Double(i) * 0.5 else { continue }
+                let a = CGFloat(sin(.pi * k)) * fade
+                c.setFillColor(C.pink.copy(alpha: a)!)
+                let side: CGFloat = i % 2 == 0 ? G.body.minX - 20 : G.body.maxX + 8
+                pixels(c, heart, x: side + CGFloat(sin(k * 2 * .pi)) * 3, y: 34 - CGFloat(k) * 36, cell: 2.5)
+            }
+        default:                                         // stars circle his head
+            let star = [" # ", "###", " # "]
+            let alpha = CGFloat(seg(f.u, 0, 0.2) * (1 - seg(f.u, f.dur - 0.4, f.dur)))
+            c.setFillColor(C.gold.copy(alpha: alpha)!)
+            for i in 0..<3 {
+                let a = f.u * 2 * .pi * 0.9 + Double(i) * 2 * .pi / 3
+                let x = G.body.midX + CGFloat(cos(a)) * 34 - 4.5
+                let y = -9 + CGFloat(sin(a)) * 5 - 4.5
+                pixels(c, star, x: x, y: y, cell: 3)
+            }
         }
     }
 }

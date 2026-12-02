@@ -47,9 +47,23 @@ Needs a Mac with a Touch Bar and Claude Code (or the Claude desktop app).
 
 ## Using it
 
-- **Tap:** jump to Claude. Tap again while Claude is in front to see details.
+- **Tap him:** poke him (see below).
+- **Slide a finger back and forth over him:** pet him. He leans into your finger with happy eyes, and hearts float up.
+- **Tap the text:** jump to Claude. Tap again while Claude is in front to see details.
 - **Hold:** details.
 - **Tap a button:** answer Claude from the Touch Bar.
+
+### Poke him
+
+Tap the little guy to play with him. Tap faster for a bigger reaction:
+
+| Taps | What he does |
+|---|---|
+| 1–2 | Hops, with a little sparkle |
+| 3–4 quick taps | Giggles and wiggles, with happy eyes and hearts |
+| 5 quick taps | Gets dizzy, with stars circling his head |
+
+It works whatever he's doing. While Claude is asking you something, tapping him jumps to Claude instead.
 
 He starts with your Claude sessions and quits when they end.
 
