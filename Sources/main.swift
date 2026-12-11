@@ -735,6 +735,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     func applicationDidFinishLaunching(_ n: Notification) {
         // Plan limits straight from Anthropic (same as /usage), so they work without a terminal session.
         UsageFetcher.shared.start()
+        LoginItem.applyRequest()
         Answerer.logTrust()
         SetupStatus.start()
         for (name, up) in [(NSWorkspace.didActivateApplicationNotification, true), (NSWorkspace.didDeactivateApplicationNotification, false)] {
@@ -960,7 +961,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     }
 }
 
-// `TouchbarClaude --version` style CLI flags are not needed; just run the app.
+// install.sh --uninstall takes him out of Open at Login this way.
+if CommandLine.arguments.contains("--remove-login-item") { LoginItem.remove(); exit(0) }
 // One copy at a time (the login item and Claude Code's hook can both start him).
 let me = ProcessInfo.processInfo.processIdentifier
 if NSRunningApplication.runningApplications(withBundleIdentifier: "com.touchbarclaude.app")

@@ -26,7 +26,9 @@ if "claudebar" in s.get("statusLine", {}).get("command", ""): s.pop("statusLine"
 json.dump(s, open(p, "w"), indent=2)
 PY
   launchctl unload "$AGENT" 2>/dev/null || true
-  rm -f "$AGENT"; pkill -x TouchbarClaude || true
+  rm -f "$AGENT"
+  "$(pwd)/build/Touchbar Claude.app/Contents/MacOS/TouchbarClaude" --remove-login-item 2>/dev/null || true
+  pkill -x TouchbarClaude || true
   rm -rf "$HOOK_DIR"
   echo "Touchbar Claude removed."
   exit 0
@@ -73,8 +75,15 @@ print("Hooks installed in", p)
 PY
 
 if [ -n "$LOGIN" ]; then
-  mkdir -p "$HOME/Library/LaunchAgents"
-  cat > "$AGENT" <<PLIST
+  # On macOS 13+ he adds himself to Open at Login the next time he starts, so System Settings lists
+  # him as "Touchbar Claude". (A LaunchAgent shows up under the name on the signing certificate.)
+  if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ]; then
+    launchctl unload "$AGENT" 2>/dev/null || true
+    rm -f "$AGENT"
+    touch "$HOOK_DIR/login-item"
+  else
+    mkdir -p "$HOME/Library/LaunchAgents"
+    cat > "$AGENT" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -83,8 +92,9 @@ if [ -n "$LOGIN" ]; then
   <key>RunAtLoad</key><true/>
 </dict></plist>
 PLIST
-  launchctl unload "$AGENT" 2>/dev/null || true
-  launchctl load "$AGENT"
+    launchctl unload "$AGENT" 2>/dev/null || true
+    launchctl load "$AGENT"
+  fi
   echo "Touchbar Claude will start at login (and show up whenever Claude is open)."
 fi
 
