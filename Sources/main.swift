@@ -72,8 +72,9 @@ final class StatusModel {
         lastPoll = now
         plant.tick(active: idleSeconds() < 60)          // you've touched the keyboard/trackpad in the last minute
         sessions = Self.readSessions()
-        ChatWatcher.shared.tick()                       // chats in the Claude app (no hooks there)
-        if let chat = ChatWatcher.shared.session { sessions.append(chat) }
+        ChatWatcher.shared.tick()                       // chats, and sessions on other computers (no hooks here)
+        sessions += ChatWatcher.shared.sessions
+        CodexWatcher.shared.tick()                      // Codex's buddy
         var m = computeMood()
         if let p = preview {
             if now < p.until { m = p.mood } else { preview = nil }
@@ -348,6 +349,11 @@ final class StatusModel {
         sc.ideaIntro = mood == .done && ideaIntro && preview == nil
         sc.hour = currentHour()
         let now = CACurrentMediaTime()
+        if let cx = CodexWatcher.shared.state {
+            sc.codex = .init(mood: cx.mood.rawValue, t: now - cx.since, shown: now - cx.shownAt, gone: -1)
+        } else if let g = CodexWatcher.shared.goneAt, now - g < 1 {
+            sc.codex = .init(mood: 0, t: 99, shown: 99, gone: now - g)
+        }
         if let began = sleepBeganAt { sc.sleep = now - began }
         else if now - wokeAt < sleepWakeDuration { sc.wake = now - wokeAt }
         if let b = byeAt {
@@ -423,7 +429,11 @@ final class StatusModel {
             noteTool(tool)
             let shown = isPreview ? tool : currentTool
             var sub: String
-            if let s = w.first, !isPreview {
+            if let s = w.first, !isPreview, s.id.hasPrefix(ChatWatcher.remotePrefix) {
+                // Running on another computer: only its title is known here.
+                sub = "\(s.id.dropFirst(ChatWatcher.remotePrefix.count)) · \(Self.duration(now - s.workStart))"
+                if w.count > 1 { sub += " · \(w.count) sessions" }
+            } else if let s = w.first, !isPreview {
                 sub = "\(Self.describe(tool, Self.nowDetails(s.id))) · \(Self.duration(now - s.workStart))"
                 if w.count > 1 { sub += " · \(w.count) sessions" }
             } else {

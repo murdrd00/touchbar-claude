@@ -17,6 +17,10 @@ A little Claude on your MacBook Touch Bar that shows what Claude Code is doing.
 
 He also follows regular chats in the Claude desktop app: he thinks while Claude replies and waves his flag when it's done. This uses the Accessibility permission, and only looks for Claude's stop button, never your messages.
 
+Code sessions running on another computer (through Remote Control) or in the cloud count too: when the Claude app's sidebar shows one running, he works along with it.
+
+If you use Codex, its own little buddy joins him at the right end of the bar while the Codex app is open: a tiny terminal that scrolls code while Codex works and shows a tick when it's done. Both of these read only labels in the apps' sidebars and buttons, through the same permission.
+
 Setup makes him start at login, but he stays off the Touch Bar until you open the Claude app or start a Claude Code session, and steps off again once both are gone.
 
 ## When nothing's going on
