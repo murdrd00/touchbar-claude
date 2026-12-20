@@ -2397,20 +2397,49 @@ enum Renderer {
 
 // MARK: - Codex's buddy
 
+/// Codex's pet in pixels: a blue cloud head with a dark visor for a face, a little body with
+/// ">_" on the chest. 26 x 25 pixels of 3 units. O outline, B blue, L light blue, V visor.
+private let codexHead = [
+    "......OOO..OOOO..OOO......",
+    "....OOBLBOOBLLBOOBLBOO....",
+    "...OBBBBBBBBBBBBBBBBBBO...",
+    ".OOBBBBBBBBBBBBBBBBBBBBOO.",
+    "OBLBBBBBBBBBBBBBBBBBBBBBBO",
+    "OBBBVVVVVVVVVVVVVVVVVVBBBO",
+    ".OBVVVVVVVVVVVVVVVVVVVVBO.",
+    ".OBVVVVVVVVVVVVVVVVVVVVBO.",
+    "OBBVVVVVVVVVVVVVVVVVVVVBBO",
+    "OBBVVVVVVVVVVVVVVVVVVVVBBO",
+    "OBBBVVVVVVVVVVVVVVVVVVBBBO",
+    ".OOBBBBBBBBBBBBBBBBBBBBOO.",
+    "...OBBBBBBBBBBBBBBBBBBO...",
+    "....OOBBBOOBBBBOOBBBOO....",
+    "......OOO..OOOO..OOO......",
+]
+private let codexBody = [
+    ".......OBBBBBBBBBBO.......",
+    "......OBBBBBBBBBBBBO......",
+    "......OBBBBBBBBBBBBO......",
+    "......OBBBBBBBBBBBBO......",
+    "......OBBBBBBBBBBBBO......",
+    ".......OBBBBBBBBBBO.......",
+    "........OOOOOOOOOO........",
+]
+
 extension Renderer {
     /// Points kept free for him at the right end of the bar.
     static let codexRoom: CGFloat = 44
-    /// How long he shows the tick once Codex finishes.
+    /// How long he stays happy once Codex finishes.
     static let codexDoneHold: Double = 6
 
-    /// A little terminal on legs whose screen is his face: ">_" with a blinking cursor at rest,
-    /// scrolling code while Codex works, a tick and a hop when it finishes, "z" when the bar dims.
-    /// Drawn on a 6-unit grid in Clawd's world (110 units = the bar's height), at the right end.
+    /// At rest: round eyes that blink, a glance at Clawd now and then, the odd wave. Working:
+    /// focused eyes, bouncing and tapping, chest cursor blinking fast. Done: "^ ^", a hop and a
+    /// wave. When the bar dims: eyes shut and a "z". Drawn at the right end of the bar.
     static func drawCodex(_ c: CGContext, _ cx: CodexScene, _ sc: Scene, bounds: CGRect) {
         let u = bounds.height / G.viewUnits
-        let cell: CGFloat = 6, px: CGFloat = 3              // body cells, and the screen's finer pixels
-        let w: CGFloat = 12 * cell, legH: CGFloat = 2 * cell, bodyH: CGFloat = 10 * cell
+        let px: CGFloat = 3, w: CGFloat = 26 * px, legH: CGFloat = 3 * px
         let asleep = sc.sleep >= 0 && cx.mood != 1
+        let happy = cx.mood == 2 && cx.t < codexDoneHold - 0.4
 
         // Rises out of the floor when Codex opens; sinks when it closes or Clawd says bye.
         var rise = power2Out(seg(cx.shown, 0, 0.45))
@@ -2419,69 +2448,92 @@ extension Renderer {
         if sc.bye >= 0 { rise = min(rise, 1 - pow(seg(sc.bye, 0, 0.45), 2)) }
         guard rise > 0 else { return }
 
-        // How he moves: a slow bob, quick taps while working, two hops when done.
         let t = cx.t
-        var dy: CGFloat = 0, lift = [CGFloat(0), 0]
+        var dy: CGFloat = 0, armL: CGFloat = 0, armR: CGFloat = 0, legUp = [CGFloat(0), 0]
+        var wave = false
         switch cx.mood {
         case 1:
             let beat = Int(t / 0.15)
-            dy = beat % 2 == 0 ? 0 : -1
-            lift[beat % 4 < 2 ? 0 : 1] = 2
-        case 2 where t < 1.1:
-            let h = fmod(t, 0.55) / 0.55
-            dy = -CGFloat(14 * 4 * h * (1 - h))
+            dy = beat % 2 == 0 ? 0 : -px
+            armL = beat % 2 == 0 ? 0 : -px; armR = beat % 2 == 0 ? -px : 0       // typing
+            legUp[beat % 4 < 2 ? 0 : 1] = px
+        case 2 where happy:
+            if t < 1.1 { let h = fmod(t, 0.55) / 0.55; dy = -CGFloat(16 * 4 * h * (1 - h)) }
+            wave = true
         default:
-            if !asleep { dy = sin(t * 2.4) > 0.55 ? -1 : 0 }
+            if !asleep {
+                dy = sin(t * 2.4) > 0.55 ? -px : 0
+                wave = fmod(t + 4, 13) < 1.3
+            }
         }
-        dy += (1 - CGFloat(rise)) * (bodyH + legH + 4)
+        dy += (1 - CGFloat(rise)) * 90
 
         c.saveGState()
         let left = bounds.maxX - codexRoom / 2 - w * u / 2
         c.translateBy(x: left, y: bounds.minY + (-G.viewTop) * u)
         c.scaleBy(x: u, y: u)
-        c.clip(to: CGRect(x: -20, y: G.viewTop, width: w + 40, height: G.ground - G.viewTop))   // under the floor stays hidden
-        let ground = G.ground, top = ground - legH - bodyH + dy
-        let shell = rgb(0xD9D9DE), shade = rgb(0xA9A9B2), legC = rgb(0x8A8A92), screen = rgb(0x121214)
-        let ink = rgb(0x9AF0C3), dim = rgb(0x4F7D66)
+        c.clip(to: CGRect(x: -30, y: G.viewTop, width: w + 60, height: G.ground - G.viewTop))   // under the floor stays hidden
+        let outline = rgb(0x2D3FC0), blue = rgb(0x4C68F2), light = rgb(0x7F97FF), visor = rgb(0x121633)
+        let glow = rgb(0x8FE6FF), chest = rgb(0xDCEBFF), legC = rgb(0x3A52D8)
+        let top = G.ground - legH - CGFloat(codexHead.count + codexBody.count) * px + dy
 
-        // legs (one lifts at a time while he works)
-        let legTop = top + bodyH
-        for (i, lx) in [2 * cell, 8 * cell].enumerated() {
-            let h = (dy < -1 ? legH : max(0, ground - legTop)) - lift[i]
-            fill(c, legC, CGRect(x: lx, y: legTop, width: 2 * cell, height: h))
-        }
-        // body, with a darker bottom edge and a power light
-        fill(c, shell, CGRect(x: 0, y: top, width: w, height: bodyH))
-        fill(c, shade, CGRect(x: 0, y: top + bodyH - cell, width: w, height: cell))
-        let ledOn = cx.mood == 1 ? Int(t / 0.3) % 2 == 0 : cx.mood == 2
-        fill(c, ledOn ? rgb(0x34C759) : rgb(0x6B6B73), CGRect(x: w - 3 * cell, y: top + 7.5 * cell, width: cell, height: cell))
-        // screen: 10 x 6 cells = 20 x 12 fine pixels
-        let sx: CGFloat = cell, sy = top + cell
-        fill(c, screen, CGRect(x: sx, y: sy, width: 10 * cell, height: 6 * cell))
-        func dot(_ x: Int, _ y: Int, _ col: CGColor) {
-            guard x >= 0, x < 20, y >= 0, y < 12 else { return }
-            fill(c, col, CGRect(x: sx + CGFloat(x) * px, y: sy + CGFloat(y) * px, width: px, height: px))
-        }
-
-        if asleep {
-            let k = Int(fmod(sc.sleep, 2.4) / 0.8)                       // a "z" drifting up
-            for (x, y) in [(0, 0), (1, 0), (2, 0), (1, 1), (0, 2), (1, 2), (2, 2)] { dot(12 + x, 6 - k + y, dim) }
-        } else if cx.mood == 1 {
-            // code scrolling up: rows of dashes of different lengths, a new row every 0.15 s
-            let step = Int(t / 0.15)
-            for row in 0..<5 {
-                var rng = LCG(step + row)
-                let len = 3 + Int(rng.next() * 12), indent = rng.next() < 0.4 ? 2 : 0
-                for x in 0..<len { dot(2 + indent + x, 1 + row * 2, (x + row) % 5 == 0 ? ink : dim) }
+        func paint(_ rows: [String], _ y0: CGFloat, dx: CGFloat = 0) {
+            // Runs of one colour as single rectangles, a hair oversized, so no seams show between pixels.
+            for (r, row) in rows.enumerated() {
+                let cells = Array(row)
+                var x = 0
+                while x < cells.count {
+                    let ch = cells[x]
+                    var end = x + 1
+                    while end < cells.count && cells[end] == ch { end += 1 }
+                    let col: CGColor?
+                    switch ch { case "O": col = outline; case "B": col = blue; case "L": col = light; case "V": col = visor; default: col = nil }
+                    if let col {
+                        fill(c, col, CGRect(x: CGFloat(x) * px + dx, y: y0 + CGFloat(r) * px, width: CGFloat(end - x) * px + 0.4, height: px + 0.4))
+                    }
+                    x = end
+                }
             }
-        } else if cx.mood == 2 && t < codexDoneHold - 0.5 {
-            for (x, y) in [(5, 6), (6, 7), (7, 8), (8, 7), (9, 6), (10, 5), (11, 4), (12, 3), (13, 2)] { dot(x, y, ink) }   // a tick
-            if t < 1.2 { for (x, y) in [(2, 2), (17, 9), (16, 1)] where Int(t / 0.12) % 2 == 0 { dot(x, y, rgb(0xFFFFFF)) } }
+        }
+        func dot(_ x: Int, _ y: Int, _ col: CGColor, y0: CGFloat) {
+            fill(c, col, CGRect(x: CGFloat(x) * px, y: y0 + CGFloat(y) * px, width: px + 0.4, height: px + 0.4))
+        }
+
+        // legs, then body (arms are nubs on its sides), then the head on top
+        let bodyTop = top + CGFloat(codexHead.count) * px
+        let legTop = bodyTop + CGFloat(codexBody.count) * px - px
+        for (i, lx) in [9, 14].enumerated() {
+            let h = (dy < -px ? legH : max(0, G.ground - legTop)) - legUp[i]
+            fill(c, legC, CGRect(x: CGFloat(lx) * px, y: legTop, width: 3 * px, height: h))
+        }
+        paint(codexBody, bodyTop)
+        fill(c, blue, CGRect(x: 4 * px, y: bodyTop + 2 * px + armL, width: 2 * px, height: 3 * px))        // left arm
+        if wave {
+            let up = Int(t / 0.18) % 2 == 0
+            fill(c, blue, CGRect(x: 20 * px, y: bodyTop - (up ? 3 : 2) * px, width: 2 * px, height: 4 * px))   // right arm up, waving
+            fill(c, blue, CGRect(x: (up ? 21 : 20) * px, y: bodyTop - (up ? 4 : 3) * px, width: 2 * px, height: px))
         } else {
-            // ">_" — every few seconds he glances left at Clawd
-            let look = fmod(t, 7) > 5.6 ? -2 : 0
-            for (x, y) in [(0, 0), (1, 1), (2, 2), (1, 3), (0, 4)] { dot(5 + look + x, 3 + y, ink) }
-            if fmod(t, 1.0) < 0.55 { for x in 0..<4 { dot(10 + look + x, 7, ink) } }
+            fill(c, blue, CGRect(x: 20 * px, y: bodyTop + 2 * px + armR, width: 2 * px, height: 3 * px))   // right arm
+        }
+        // ">_" on the chest; the cursor blinks, quickly while he works
+        for (x, y) in [(10, 2), (11, 3), (10, 4)] { dot(x, y, chest, y0: bodyTop) }
+        if fmod(t, cx.mood == 1 ? 0.4 : 1.0) < (cx.mood == 1 ? 0.2 : 0.6) { for x in 13...15 { dot(x, 4, chest, y0: bodyTop) } }
+        paint(codexHead, top)
+
+        // the face, on the visor (visor rows 5...10, columns 3...22)
+        let look = (cx.mood == 0 && !asleep && fmod(t, 7) > 5.6) ? -2 : 0
+        if asleep {
+            for x in [6, 7, 8, 17, 18, 19] { dot(x, 8, glow, y0: top) }
+            let k = Int(fmod(sc.sleep, 2.4) / 0.8)
+            for (x, y) in [(0, 0), (1, 0), (2, 0), (1, 1), (0, 2), (1, 2), (2, 2)] { dot(23 + x, -k + y - 1, glow, y0: top) }
+        } else if happy {
+            for e in [6, 16] { for (x, y) in [(0, 8), (1, 7), (2, 7), (3, 8)] { dot(e + x, y, glow, y0: top) } }      // ^ ^
+        } else if cx.mood == 1 {
+            for e in [6, 16] { for x in 0..<4 { dot(e + x, 8, glow, y0: top) } }                                // focused
+        } else if fmod(t, 3.7) < 0.13 {
+            for e in [7, 17] { for x in 0..<2 { dot(e + look + x, 8, glow, y0: top) } }                         // blink
+        } else {
+            for e in [7, 17] { for x in 0..<2 { for y in 7...9 { dot(e + look + x, y, glow, y0: top) } } }      // round eyes
         }
         c.restoreGState()
     }
